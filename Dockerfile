@@ -39,16 +39,23 @@ USER app
 # Le compose de dev la surcharge.
 ENV SPRING_PROFILES_ACTIVE=prod
 
-# Exposer le port (Spring Boot écoute sur 8089, variable PORT)
-ENV PORT=10000
+# Port d'écoute (variable PORT, 8089 sur le VPS ; Render imposait 10000)
+ENV PORT=8089
 EXPOSE 8089
 
-# D2 : le tas suit la limite mémoire du conteneur (512 Mo dans le compose) au lieu de la RAM de l'hôte
-ENV JAVA_OPTS="-Xms128m -Xmx300m -XX:+ExitOnOutOfMemoryError"
+# D2 / H2 : tas fixé pour le VPS-1 (4 Go) ; la limite du conteneur (deploy/docker-compose-prod.yml) laisse de la
+# place au métaspace et aux threads. Arrêt immédiat sur OutOfMemoryError : Docker redémarre le conteneur.
+ENV JAVA_OPTS="-Xms256m -Xmx512m -XX:+ExitOnOutOfMemoryError"
 # D2 : sonde de vivacité (état interne de l'app seulement) : une panne de Redis ou de la base ne doit pas
 # faire redémarrer le conteneur en boucle (Redis est en fail-open). wget est fourni par busybox (alpine).
 HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
     CMD wget -q -O /dev/null "http://127.0.0.1:${PORT}/actuator/health/liveness" || exit 1
+
+# H2 : numéro de l'étiquette Git (v1.2.3) passé par la pipeline de livraison, renvoyé par GET /version.
+# Déclaré en dernier : un changement de version ne refait pas les couches précédentes.
+ARG APP_VERSION=dev
+ENV APP_VERSION=${APP_VERSION}
+LABEL org.opencontainers.image.source="https://github.com/Kupanga-App/kupanga-Api"       org.opencontainers.image.version="${APP_VERSION}"
 
 # Commande de lancement (exec : java reçoit SIGTERM et peut s'arrêter proprement)
 ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]

@@ -21,7 +21,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@WebMvcTest(HealthController.class)
+@WebMvcTest({HealthController.class, VersionController.class})
 @Import(SecurityConfig.class)
 @ActiveProfiles("test")
 @AutoConfigureMockMvc(addFilters = true)
@@ -48,6 +48,14 @@ class HealthControllerWebMvcTest {
         mockMvc.perform(get("/health"))
                 .andExpect(status().isOk())
                 .andExpect(content().string("OK : render et neon reveillé"));
+    }
+
+    @Test
+    @DisplayName("GET /version — publique, sans jeton (200)")
+    void version_publique_shouldReturn200() throws Exception {
+        mockMvc.perform(get("/version"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value("dev"));
     }
 
     // ─────────────────────────────────────────────────────────────

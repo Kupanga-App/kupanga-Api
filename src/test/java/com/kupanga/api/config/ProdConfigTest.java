@@ -60,4 +60,12 @@ class ProdConfigTest {
         assertThat(prod.getProperty("server.shutdown")).isEqualTo("graceful");
         assertThat(prod.getProperty("spring.lifecycle.timeout-per-shutdown-phase")).isEqualTo("30s");
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("H2 : adresse du front sans valeur par défaut (ancien domaine), pool de 10 connexions")
+    void frontObligatoireEtPool() {
+        assertThat(prod.getProperty("app.url")).isEqualTo("${FRONTEND_URL}");
+        assertThat(prod.getProperty("app.cors.allowed-origins")).isEqualTo("${CORS_ALLOWED_ORIGINS}");
+        assertThat(prod.getProperty("spring.datasource.hikari.maximum-pool-size")).isEqualTo("10");
+    }
 }

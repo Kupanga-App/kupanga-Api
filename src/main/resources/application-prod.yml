@@ -4,6 +4,9 @@ spring:
     username: ${POSTGRES_USER}
     password: ${POSTGRES_PASSWORD}
     driver-class-name: org.postgresql.Driver
+    # H2 : PostgreSQL du même VPS, réglé à max_connections=30 (deploy/docker-compose-prod.yml)
+    hikari:
+      maximum-pool-size: 10
   jpa:
     hibernate:
       ddl-auto: validate
@@ -17,11 +20,11 @@ spring:
     validate-on-migrate: true
     default-schema: public
 
-  # Upstash Redis — connexion binaire TLS via URL (rediss://)
+  # H2 : Redis du même VPS, sur le réseau interne de Docker, avec mot de passe : redis://:<mot de passe>@redis:6379
+  # (rediss:// reste possible pour un Redis distant en TLS)
   data:
     redis:
-      url: ${REDIS_URL}   # doit commencer par rediss:// (Upstash exige TLS)
-      # 2 s ne suffisaient pas à la poignée de main TLS sur l'offre gratuite de Render (CPU très limité)
+      url: ${REDIS_URL}
       timeout: 5000ms
       connect-timeout: 10000ms
   cache:
@@ -40,12 +43,14 @@ stockage:
   access-key: ${STOCKAGE_ACCESS_KEY}
   secret-key: ${STOCKAGE_SECRET_KEY}
 
+# H2 : adresse du front obligatoire (liens des e-mails, origines CORS et WebSocket), sans valeur par défaut :
+# un oubli empêche le démarrage au lieu d'envoyer des liens vers un ancien domaine. FRONTEND_URL finit par « / ».
 app:
-  url: ${FRONTEND_URL:https://kupanga.lespacelibellule.com/}
+  url: ${FRONTEND_URL}
   cors:
-    allowed-origins: ${CORS_ALLOWED_ORIGINS:https://kupanga.lespacelibellule.com}
-  reset-link: ${FRONTEND_URL:https://kupanga.lespacelibellule.com/}auth/reset-password?token=
-  url-login: ${FRONTEND_URL:https://kupanga.lespacelibellule.com/}auth/login
+    allowed-origins: ${CORS_ALLOWED_ORIGINS}
+  reset-link: ${FRONTEND_URL}auth/reset-password?token=
+  url-login: ${FRONTEND_URL}auth/login
   cookie:
     secure: true
     same-site: None

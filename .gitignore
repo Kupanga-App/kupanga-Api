@@ -11,3 +11,8 @@
 /video/out/
 /video/public/shots/
 /demo/captures/rejouer-4k.log
+
+# Déploiement : secrets de production, jamais dans le dépôt
+/deploy/.env.prod
+/deploy/certs/
+*.key

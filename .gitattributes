@@ -1,2 +1,5 @@
 /mvnw text eol=lf
 *.cmd text eol=crlf
+# H2 : fichiers copiés tels quels sur le serveur Linux (scp) : toujours en fin de ligne LF
+/deploy/** text eol=lf
+*.sh text eol=lf

@@ -116,7 +116,7 @@ public class SecurityConfig {
                         // WebSocket : l'authentification se fait sur la trame STOMP CONNECT (JwtChannelInterceptor)
                         .requestMatchers("/ws/**").permitAll()
                         // Supervision
-                        .requestMatchers(HttpMethod.GET, "/health", "/actuator/health", "/actuator/health/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/health", "/version", "/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers("/actuator/**").denyAll()
                         // Swagger : désactivé en prod (springdoc), ouvert en dev/test
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()

@@ -126,6 +126,8 @@ kupanga:
     CDF: { loyer-mensuel: 300000000, charges-mensuelles: 30000000, depot-garantie: 300000000 }
 
 app:
+  # H2 : numéro de l'étiquette Git de l'image (variable APP_VERSION posée par le Dockerfile), « dev » en local
+  version: ${APP_VERSION:dev}
   feature-flags:
     newFeature: false
 

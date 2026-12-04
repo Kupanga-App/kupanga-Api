@@ -1,0 +1,210 @@
+# Kupanga en production (pilote, VPS-1 OVHcloud : 2 vCPU, 4 Go, 2 Go de swap).
+#
+# Lancé uniquement par deploy/deployer.sh, depuis /opt/kupanga/deploy :
+#   docker compose -f docker-compose-prod.yml --env-file ../.env.prod --env-file ../versions.env …
+# .env.prod (secrets, généré sur le serveur) et versions.env (API_VERSION, FRONT_VERSION) ne sont jamais versionnés.
+#
+# Seul Caddy publie un port (443). Tout le reste parle sur le réseau interne « kupanga ».
+# Images figées par version et empreinte (D7) : les mettre à jour volontairement.
+#
+# Mémoire (limites ≈ 2,3 Go au total, le reste pour le système et le cache disque) :
+#   api 900 Mo (tas 512 Mo) · db 768 Mo · stockage 384 Mo · redis 128 Mo · caddy 128 Mo · front 64 Mo
+
+name: kupanga
+
+x-journaux: &journaux
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+networks:
+  kupanga:
+    name: kupanga
+
+volumes:
+  db-data:
+  redis-data:
+  stockage-data:
+  caddy-data:
+  caddy-config:
+
+services:
+
+  # ─── Entrée unique : HTTPS (certificat d'origine Cloudflare), vers le front, l'API et les fichiers ──────────
+  caddy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    container_name: kupanga-caddy
+    restart: unless-stopped
+    ports:
+      - "443:443"
+    environment:
+      DOMAINE: ${DOMAINE:?DOMAINE manquant dans .env.prod}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - /etc/kupanga/certs:/certs:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [kupanga]
+    mem_limit: 128m
+    <<: *journaux
+
+  # ─── Front Angular (fichiers statiques servis par nginx sans droits root, port 8080) ───────────────────
+  front:
+    image: ghcr.io/kupanga-app/kupanga-front:${FRONT_VERSION:-absente}
+    container_name: kupanga-front
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    networks: [kupanga]
+    mem_limit: 64m
+    <<: *journaux
+
+  # ─── API Spring Boot ─────────────────────────────────────────────────────────────────────────────────────────
+  api:
+    image: ghcr.io/kupanga-app/kupanga-api:${API_VERSION:-absente}
+    container_name: kupanga-api
+    restart: unless-stopped
+    # Variables données une à une (pas d'env_file) : l'API ne reçoit ni le compte root du stockage ni rien d'inutile
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      PORT: "8089"
+      DB_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:?POSTGRES_DB manquant}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD manquant}@redis:6379
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY manquant}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?ADMIN_EMAIL manquant}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD manquant}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      STOCKAGE_ENDPOINT: http://stockage:9000
+      STOCKAGE_URL_PUBLIQUE: https://fichiers.${DOMAINE}
+      STOCKAGE_ACCESS_KEY: ${STOCKAGE_ACCESS_KEY}
+      STOCKAGE_SECRET_KEY: ${STOCKAGE_SECRET_KEY}
+      SMTP_HOST: ${SMTP_HOST:-smtp-relay.brevo.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      EMAIL_EXPEDITEUR: ${EMAIL_EXPEDITEUR:?EMAIL_EXPEDITEUR manquant}
+      EMAIL_NOM_EXPEDITEUR: ${EMAIL_NOM_EXPEDITEUR:-Kupanga}
+      EMAIL_REPONDRE_A: ${EMAIL_REPONDRE_A:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      FRONTEND_URL: https://${DOMAINE}/
+      CORS_ALLOWED_ORIGINS: https://${DOMAINE}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      stockage-init:
+        condition: service_completed_successfully
+    security_opt: ["no-new-privileges:true"]
+    networks: [kupanga]
+    mem_limit: 900m
+    stop_grace_period: 40s
+    <<: *journaux
+
+  # ─── PostgreSQL + PostGIS, réglé pour 4 Go de mémoire ────────────────────────────────────────────────────────
+  db:
+    image: postgis/postgis:15-3.7-alpine@sha256:f6ec791b5e5a33f3ada40fc92ac96c486311bec86d6b11cad683c4076e865492
+    container_name: kupanga-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER manquant}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=1GB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=30
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    shm_size: 256m
+    networks: [kupanga]
+    mem_limit: 768m
+    stop_grace_period: 60s
+    <<: *journaux
+
+  # ─── Redis : cache et compteurs de la limite de tentatives (A3) ──────────────────────────────────────────────
+  # volatile-lru : seules les clés avec expiration sont évincées (les compteurs A3 en ont une, le cache aussi).
+  redis:
+    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    container_name: kupanga-redis
+    restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    command:
+      - sh
+      - -c
+      - exec redis-server --requirepass "$$REDISCLI_AUTH" --maxmemory 64mb --maxmemory-policy volatile-lru --appendonly no --save ""
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    security_opt: ["no-new-privileges:true"]
+    networks: [kupanga]
+    mem_limit: 128m
+    <<: *journaux
+
+  # ─── Stockage S3 (RustFS) : photos, contrats, états des lieux, quittances, reçus ─────────────────────────────
+  # Même version et empreinte qu'en dev et en CI (testée). Compte root réservé à stockage-init ; l'API utilise un
+  # compte de service limité aux 6 buckets (deploy/stockage/politique-kupanga.json).
+  stockage:
+    image: rustfs/rustfs:1.0.3@sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b
+    container_name: kupanga-stockage
+    restart: unless-stopped
+    user: "0:0"
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ROOT_USER:?RUSTFS_ROOT_USER manquant}
+      RUSTFS_SECRET_KEY: ${RUSTFS_ROOT_PASSWORD:?RUSTFS_ROOT_PASSWORD manquant}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ENABLE: "false"
+    command: ["/data"]
+    volumes:
+      - stockage-data:/data
+    networks: [kupanga]
+    mem_limit: 384m
+    <<: *journaux
+
+  # ─── Création du compte de service S3 (idempotent, à chaque déploiement de l'API) ────────────────────────────
+  stockage-init:
+    image: rustfs/rc:v0.1.38@sha256:3c080aff53f0d3b06554fd08711d05c80be40bd7e56001874d7df5e18d5ec88a
+    container_name: kupanga-stockage-init
+    restart: "no"
+    environment:
+      RUSTFS_ROOT_USER: ${RUSTFS_ROOT_USER}
+      RUSTFS_ROOT_PASSWORD: ${RUSTFS_ROOT_PASSWORD}
+      STOCKAGE_ACCESS_KEY: ${STOCKAGE_ACCESS_KEY:?STOCKAGE_ACCESS_KEY manquant}
+      STOCKAGE_SECRET_KEY: ${STOCKAGE_SECRET_KEY:?STOCKAGE_SECRET_KEY manquant}
+    entrypoint: ["sh", "/init/initialiser.sh"]
+    volumes:
+      - ./stockage:/init:ro
+    depends_on:
+      - stockage
+    networks: [kupanga]
+    mem_limit: 64m
+    <<: *journaux

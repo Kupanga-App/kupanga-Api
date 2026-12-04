@@ -49,6 +49,14 @@ class DockerfileTest {
     }
 
     @Test
+    @DisplayName("H2 : port 8089 et tas de 512 Mo pour le VPS ; version passée par la pipeline")
+    void vpsEtVersion() {
+        assertThat(dockerfile).contains("ENV PORT=8089").doesNotContain("ENV PORT=10000");
+        assertThat(dockerfile).contains("-Xmx512m");
+        assertThat(dockerfile).contains("ARG APP_VERSION=dev").contains("ENV APP_VERSION=${APP_VERSION}");
+    }
+
+    @Test
     @DisplayName("D7 : images de base figées (pas de latest ni d'étiquette majeure seule)")
     void versionsFigees() {
         assertThat(dockerfile).doesNotContain(":latest");

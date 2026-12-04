@@ -1,0 +1,117 @@
+# Entrée HTTPS de Kupanga (H2). Cloudflare (mode Full strict) → ce Caddy (certificat d'origine Cloudflare) → services.
+#   https://DOMAINE           front Angular
+#   https://www.DOMAINE       redirection vers DOMAINE
+#   https://api.DOMAINE       API Spring Boot (REST + WebSocket /ws)
+#   https://fichiers.DOMAINE  stockage S3 en lecture seule (photos, liens signés des documents)
+# DOMAINE vient de .env.prod. Après une modification de ce fichier : docker restart kupanga-caddy.
+
+{
+	# Pas d'API d'administration, pas de certificats automatiques (port 80 fermé) : certificat d'origine fourni
+	admin off
+	auto_https off
+
+	servers {
+		# IP réelle du visiteur : seulement si la requête vient de Cloudflare (liste publiée sur
+		# https://www.cloudflare.com/ips/, relue le 2026-12-04 ; à revoir en H3)
+		trusted_proxies static 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+		client_ip_headers CF-Connecting-IP
+	}
+}
+
+(commun) {
+	tls /certs/origine.pem /certs/origine.key
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+	# Journal d'accès sans jetons : chaîne de requête (signatures S3, ?token=) et jetons de signature retirés
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp "(/signer/)[^/?]*|[?].*" "${1}***"
+			}
+		}
+	}
+}
+
+{$DOMAINE}:443 {
+	import commun
+	header X-Frame-Options "DENY"
+	encode zstd gzip
+	request_body {
+		max_size 1MB
+	}
+	reverse_proxy front:8080
+}
+
+www.{$DOMAINE}:443 {
+	import commun
+	redir https://{$DOMAINE}{uri} permanent
+}
+
+api.{$DOMAINE}:443 {
+	import commun
+	# B3 : 50 Mo pour POST /biens (photos), 10 Mo par photo pour l'inscription et le reçu de paiement, 1 Mo ailleurs ;
+	# l'API renvoie elle-même un 413 lisible sous ces seuils
+	@photosBien {
+		method POST
+		path /biens
+	}
+	@photo {
+		method POST
+		path /auth/register /quittances/*/recu
+	}
+	@autres {
+		not {
+			method POST
+			path /biens /auth/register /quittances/*/recu
+		}
+	}
+	request_body @photosBien {
+		max_size 55MB
+	}
+	request_body @photo {
+		max_size 12MB
+	}
+	request_body @autres {
+		max_size 1MB
+	}
+	# Pas de compression ici : l'API compresse déjà ses réponses (et jamais celles de /auth, BREACH)
+	reverse_proxy api:8089 {
+		# A3 : l'API compte les tentatives par IP ; on lui donne l'IP du visiteur, pas celle de Cloudflare
+		header_up X-Forwarded-For {client_ip}
+		header_up X-Real-IP {client_ip}
+	}
+}
+
+fichiers.{$DOMAINE}:443 {
+	import commun
+	# Lecture seule depuis Internet : l'API écrit par le réseau interne (http://stockage:9000)
+	@signe {
+		method GET HEAD
+		not path /rustfs/* /minio/*
+		query X-Amz-Signature=*
+	}
+	@lecture {
+		method GET HEAD
+		not path /rustfs/* /minio/*
+	}
+	# Liens signés (documents, photos de profil) : jamais gardés par Cloudflare, sinon un lien expiré resterait
+	# servi depuis son cache
+	handle @signe {
+		reverse_proxy stockage:9000 {
+			header_down Cache-Control "private, no-store"
+		}
+	}
+	handle @lecture {
+		# L'en-tête Host reste fichiers.DOMAINE : les liens signés par l'API le sont avec cette adresse
+		reverse_proxy stockage:9000
+	}
+	handle {
+		respond 405
+	}
+}

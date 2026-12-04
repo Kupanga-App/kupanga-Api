@@ -92,7 +92,7 @@ class SecuriteApiIntegrationTest {
             "GET /biens/{bienId}", "POST /biens/search", "GET /juridictions", "GET /juridictions/{pays}",
             "GET /contrats/signer/{token}", "POST /contrats/signer/{token}",
             "GET /etats-des-lieux/signer/{token}", "POST /etats-des-lieux/signer/{token}",
-            "GET /health"
+            "GET /health", "GET /version"
     );
 
     // Signature valide (B6) : sinon la validation répond 400 avant le contrôle de propriété testé ici

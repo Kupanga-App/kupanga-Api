@@ -279,6 +279,7 @@ h1, h2, h3, h4 { font-weight: 500; line-height: 1.25; }
   font-size: var(--kp-fs-mention); font-weight: 600;
 }
 .kp-sidebar__bas { flex: none; display: flex; flex-direction: column; gap: 8px; padding-top: 12px; }
+.kp-sidebar__version { margin: 0; font-size: var(--kp-fs-mention); color: var(--kp-text-muted); text-align: center; }
 .kp-compte {
   display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 8px;
   border-radius: var(--kp-radius-pill); background: var(--kp-bg);
