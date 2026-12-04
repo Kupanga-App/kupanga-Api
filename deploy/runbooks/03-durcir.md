@@ -238,7 +238,7 @@ monde.
 
 ### 12. Test sur deux réseaux
 
-**a. Ce que voit Caddy.** Sur le PC, ouvrez **https://kupanga-immo.com/cdn-cgi/trace** et repérez la ligne `ip=`
+**a. Ce que voit Caddy.** Sur le PC, ouvrez **https://api.kupanga-immo.com/cdn-cgi/trace** et repérez la ligne `ip=`
 (votre adresse vue par Cloudflare ; inutile de me l'envoyer). Puis sur le serveur :
 
 ```bash
