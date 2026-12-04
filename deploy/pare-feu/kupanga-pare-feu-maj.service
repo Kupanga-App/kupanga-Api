@@ -1,0 +1,9 @@
+# Mise à jour hebdomadaire de la liste des adresses de Cloudflare (lancé par kupanga-pare-feu-maj.timer).
+[Unit]
+Description=Kupanga : mise à jour du pare-feu avec la liste de Cloudflare
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/kupanga-pare-feu

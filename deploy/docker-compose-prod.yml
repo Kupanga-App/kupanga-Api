@@ -38,11 +38,15 @@ services:
     container_name: kupanga-caddy
     restart: unless-stopped
     ports:
-      - "443:443"
+      # IPv4 seulement : Cloudflare joint le serveur par son adresse IPv4 (enregistrements A) ; rien n'écoute
+      # en IPv6. Filtrage aux seules adresses de Cloudflare : deploy/pare-feu (H3), qui ne couvre QUE le port 443 :
+      # ne publier aucun autre port sans étendre ce filtrage.
+      - "0.0.0.0:443:443"
     environment:
       DOMAINE: ${DOMAINE:?DOMAINE manquant dans .env.prod}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./cloudflare/origin-pull-ca.pem:/etc/caddy/cloudflare-origin-pull-ca.pem:ro
       - /etc/kupanga/certs:/certs:ro
       - caddy-data:/data
       - caddy-config:/config

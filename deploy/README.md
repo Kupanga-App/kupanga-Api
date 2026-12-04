@@ -22,6 +22,7 @@ Visiteurs ──HTTPS──> Cloudflare (DNS, proxy, HTTPS) ──HTTPS, certifi
 2. [`runbooks/02-mise-en-service.md`](runbooks/02-mise-en-service.md) : utilisateur `deploiement`, secrets du serveur,
    environnement GitHub `production`, première version (H2).
    Puis [`runbooks/02c-premiere-version.md`](runbooks/02c-premiere-version.md) : première version, écran par écran (H2, partie C).
+3. [`runbooks/03-durcir.md`](runbooks/03-durcir.md) : port 443 réservé à Cloudflare (pare-feu Docker, Authenticated Origin Pulls), cache Cloudflare, CSP du front, IP réelle, HSTS (H3).
 
 ## Fichiers
 
@@ -33,6 +34,8 @@ Visiteurs ──HTTPS──> Cloudflare (DNS, proxy, HTTPS) ──HTTPS, certifi
 | `generer-env.sh` | crée `/opt/kupanga/.env.prod` sur le serveur, secrets tirés au hasard |
 | `.env.prod.exemple` | liste des variables (valeurs factices) |
 | `stockage/` | compte de service S3 limité aux 6 buckets de Kupanga |
+| `pare-feu/` | `/usr/local/sbin/kupanga-pare-feu` + unités systemd : port 443 réservé aux adresses de Cloudflare (chaîne `DOCKER-USER`), liste relue chaque semaine |
+| `cloudflare/origin-pull-ca.pem` | autorité publique de Cloudflare pour Authenticated Origin Pulls (valable jusqu'au 2029-11-01) |
 
 Sur le serveur : `/opt/kupanga/deploy` (ce dossier, à root), `/opt/kupanga/.env.prod` (secrets),
 `/opt/kupanga/versions.env` (versions en service), `/opt/kupanga/journal-deploiements.log`.

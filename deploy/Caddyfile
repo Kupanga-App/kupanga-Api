@@ -19,7 +19,15 @@
 }
 
 (commun) {
-	tls /certs/origine.pem /certs/origine.key
+	# H3 « Authenticated Origin Pulls » : Cloudflare présente son certificat client à chaque connexion ; sans lui,
+	# la poignée de main TLS est refusée (une connexion directe au serveur n'obtient rien, même en devinant le nom).
+	# Certificat d'autorité public de Cloudflare dans deploy/cloudflare/ (valable jusqu'au 2029-11-01).
+	tls /certs/origine.pem /certs/origine.key {
+		client_auth {
+			mode require_and_verify
+			trust_pool file /etc/caddy/cloudflare-origin-pull-ca.pem
+		}
+	}
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"

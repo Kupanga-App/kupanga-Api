@@ -1,0 +1,10 @@
+[Unit]
+Description=Kupanga : liste de Cloudflare relue chaque semaine
+
+[Timer]
+OnCalendar=weekly
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

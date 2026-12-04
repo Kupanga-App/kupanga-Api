@@ -1,0 +1,14 @@
+# Pare-feu Docker de Kupanga (H3) : port 443 réservé à Cloudflare. Rejoué à chaque redémarrage de Docker (PartOf).
+[Unit]
+Description=Kupanga : port 443 réservé à Cloudflare (DOCKER-USER)
+After=docker.service network-online.target
+Wants=network-online.target
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/kupanga-pare-feu
+
+[Install]
+WantedBy=multi-user.target docker.service
