@@ -6,6 +6,7 @@ import io.sentry.SentryOptions;
 import io.sentry.protocol.Message;
 import io.sentry.protocol.Request;
 import io.sentry.protocol.SentryException;
+import io.sentry.protocol.SentryTransaction;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -23,7 +24,7 @@ import java.util.regex.Pattern;
 @Configuration
 public class SentryNettoyage {
 
-    private static final Pattern JETON_SIGNATURE = Pattern.compile("(/signer/)[^/?#\\s\"']+");
+    private static final Pattern JETON_SIGNATURE = Pattern.compile("(/signer/)[^/?#\\s\"'{]+");
     private static final Pattern JETON_PARAMETRE = Pattern.compile("(?i)((?:^|[?&])(?:token|jeton)=)[^&#\\s\"']+");
     private static final Pattern EMAIL = Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
 
@@ -39,6 +40,12 @@ public class SentryNettoyage {
     @Bean
     public SentryOptions.BeforeSendCallback sentryAvantEnvoi() {
         return (event, hint) -> nettoyer(event);
+    }
+
+    /** Traces de performance (10 % des requêtes, D5) : elles portent aussi l'URL complète de la requête. */
+    @Bean
+    public SentryOptions.BeforeSendTransactionCallback sentryAvantEnvoiTrace() {
+        return (transaction, hint) -> nettoyer(transaction);
     }
 
     @Bean
@@ -72,6 +79,24 @@ public class SentryNettoyage {
         }
         event.setTransaction(masquer(event.getTransaction()));
         return event;
+    }
+
+    static SentryTransaction nettoyer(SentryTransaction transaction) {
+        Request requete = transaction.getRequest();
+        if (requete != null) {
+            requete.setUrl(masquer(requete.getUrl()));
+            requete.setQueryString(masquer(requete.getQueryString()));
+        }
+        if (transaction.getBreadcrumbs() != null) {
+            transaction.getBreadcrumbs().forEach(SentryNettoyage::nettoyer);
+        }
+        // Nom de la trace non modifiable : Spring y met le motif de la route (« POST /contrats/signer/{token} ») ;
+        // s'il contenait malgré tout un jeton ou un e-mail, la trace n'est pas envoyée
+        String nom = transaction.getTransaction();
+        if (nom != null && !nom.equals(masquer(nom))) {
+            return null;
+        }
+        return transaction;
     }
 
     static Breadcrumb nettoyer(Breadcrumb breadcrumb) {

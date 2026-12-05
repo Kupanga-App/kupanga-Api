@@ -153,22 +153,30 @@ Attendu : les deux sondes passent **Up** (vert) en quelques minutes. Si l'une re
 
 ### 6. Compléter les pages légales (front)
 
-Ouvrez `C:\Users\Leclerc\Workflow\FrontEnd\Angular\kupanga-front\src\app\core\legal\liens-legaux.ts` (Bloc-notes ou
-votre éditeur). J'ai rempli le contact (`contact@kupanga-immo.com`) et l'hébergeur (OVH SAS, serveur à Francfort).
-Remplacez les **trois** valeurs restantes entre crochets, en gardant les apostrophes autour :
+Les mentions légales sont remplies pour un **pilote édité à titre non professionnel**, sans structure ni adresse
+publiée (`src\app\core\legal\liens-legaux.ts` du front) :
 
-- `nom` : votre nom (éditeur personne physique) ou la raison sociale de votre structure ;
-- `adresse` : l'adresse postale de l'éditeur (obligatoire dans les mentions légales en France) ;
-- `droitApplicable` : par exemple `Droit français ; tribunaux compétents du ressort du domicile de l'éditeur`.
+- éditeur : « projet personnel, édité à titre non professionnel » ;
+- adresse : « identité et adresse communiquées à l'hébergeur » (la loi pour la confiance dans l'économie numérique,
+  art. 6, III, 2, permet à un éditeur **non professionnel** de ne pas publier son identité si l'hébergeur la
+  connaît : OVHcloud a celle de votre compte client) ;
+- contact : `contact@kupanga-immo.com` ; hébergeur : OVH SAS (Roubaix), serveur à Francfort ;
+- droit applicable : droit français.
 
-Ces informations seront **publiques** sur le site : c'est voulu (mentions légales). Vérifiez ensuite en local :
+**Limites à connaître** : cette dispense ne vaut que tant que Kupanga n'est pas une activité professionnelle (aucun
+revenu, aucune publicité, aucun abonnement). Dès qu'une structure existe (micro-entreprise, société, association) ou
+qu'une activité commerciale démarre, il faudra publier la raison sociale et une adresse (une domiciliation suffit).
+Le RGPD demande aussi l'identité du responsable du traitement : pour un pilote restreint, l'adresse de contact et la
+connaissance de l'hébergeur sont un minimum, à faire relire avant une ouverture large.
+
+Vérification en local (aucune valeur ne doit rester entre crochets) :
 
 ```powershell
 cd C:\Users\Leclerc\Workflow\FrontEnd\Angular\kupanga-front
 Select-String -Path src\app\core\legal\liens-legaux.ts -Pattern "'\["
 ```
 
-Attendu : **aucune ligne** (plus aucune valeur entre crochets).
+Attendu : **aucune ligne**.
 
 ### 7. Commits
 
@@ -211,7 +219,7 @@ Sur GitHub, dans chaque dépôt : **Actions → Livraison API v0.1.1** puis **Li
 deployments** → **production** → **Approve and deploy** (les paquets sont déjà publics : rien d'autre à faire).
 
 Attendu : `https://api.kupanga-immo.com/version` → `{"version":"v0.1.1"}` ; en bas de
-`https://kupanga-immo.com/conditions` : `application v0.1.2 · serveur v0.1.1`, et plus aucun texte surligné.
+`https://kupanga-immo.com/conditions` : `application v0.1.2 · serveur v0.1.1`, et plus aucun texte surligné dans les pages légales.
 
 ### 9. Tester les alertes Sentry
 

@@ -50,6 +50,23 @@ class SentryNettoyageTest {
     }
 
     @Test
+    @DisplayName("Trace de performance : URL masquée ; trace au nom contenant un jeton non envoyée")
+    void traceNettoyee() {
+        io.sentry.protocol.SentryTransaction trace = new io.sentry.protocol.SentryTransaction(
+                "POST /contrats/signer/{token}", 0d, 1d, List.of(), java.util.Map.of(), java.util.Map.of(),
+                new io.sentry.protocol.TransactionInfo("route"));
+        Request requete = new Request();
+        requete.setUrl("https://api.kupanga-immo.com/contrats/signer/" + JETON);
+        trace.setRequest(requete);
+        assertThat(SentryNettoyage.nettoyer(trace).getRequest().getUrl()).endsWith("/contrats/signer/***");
+
+        io.sentry.protocol.SentryTransaction brute = new io.sentry.protocol.SentryTransaction(
+                "GET /contrats/signer/" + JETON, 0d, 1d, List.of(), java.util.Map.of(), java.util.Map.of(),
+                new io.sentry.protocol.TransactionInfo("url"));
+        assertThat(SentryNettoyage.nettoyer(brute)).isNull();
+    }
+
+    @Test
     @DisplayName("Texte sans donnée sensible inchangé")
     void texteOrdinaire() {
         assertThat(SentryNettoyage.masquer("Test de supervision : erreur volontaire")).isEqualTo("Test de supervision : erreur volontaire");
