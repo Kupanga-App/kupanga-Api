@@ -22,8 +22,16 @@
             <div class="kp-page-actions">
                 <a class="kp-btn" th:href="@{/backoffice/analytics}"><i data-lucide="chart-column" aria-hidden="true"></i>Analytiques</a>
                 <a class="kp-btn" th:href="@{/backoffice/dashboard}"><i data-lucide="rotate-ccw" aria-hidden="true"></i>Actualiser</a>
+                <form th:action="@{/backoffice/dashboard/test-supervision}" method="post">
+                    <button type="submit" class="kp-btn" title="Envoie une erreur volontaire à Sentry pour vérifier les alertes">
+                        <i data-lucide="siren" aria-hidden="true"></i>Tester les alertes</button>
+                </form>
             </div>
         </header>
+
+        <div th:if="${message}" class="kp-message" role="status">
+            <i data-lucide="info" aria-hidden="true"></i><span th:text="${message}">Message</span>
+        </div>
 
         <!-- ── Indicateurs ──────────────────────────────────────────────── -->
         <section class="kp-grid kp-grid--4" aria-label="Indicateurs">

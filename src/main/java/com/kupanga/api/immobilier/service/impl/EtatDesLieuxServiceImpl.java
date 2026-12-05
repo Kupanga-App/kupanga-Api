@@ -149,8 +149,8 @@ public class EtatDesLieuxServiceImpl implements EtatDesLieuxService {
                 edl.getId()
         );
 
-        log.info("EDL {} signé par le propriétaire, invitation envoyée à {}",
-                edlId, edl.getLocataire().getMail());
+        log.info("EDL {} signé par le propriétaire, invitation envoyée au locataire {}",
+                edlId, edl.getLocataire().getId());
     }
 
     // ─────────────────────────────────────────────────────────────────────────

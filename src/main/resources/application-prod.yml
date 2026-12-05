@@ -7,6 +7,10 @@ spring:
     # H2 : PostgreSQL du même VPS, réglé à max_connections=30 (deploy/docker-compose-prod.yml)
     hikari:
       maximum-pool-size: 10
+      data-source-properties:
+        # H6 : le pilote PostgreSQL n'ajoute plus aux erreurs la ligne « Detail: Key (...)=(valeur) » (e-mails des
+        # contraintes uniques), journalisée par Hibernate en ERROR et donc envoyée à Sentry
+        logServerErrorDetail: false
   jpa:
     hibernate:
       ddl-auto: validate
@@ -74,6 +78,12 @@ sentry:
   send-default-pii: false
   # D5 : 10 % des transactions tracées (coût et volume) ; les erreurs, elles, sont toutes envoyées
   traces-sample-rate: 0.1
+  # H6 : chaque journal ERROR devient un événement Sentry (sentry-logback) ; les journaux INFO et plus précèdent
+  # l'événement comme contexte (« breadcrumbs »). Jetons de signature et e-mails sont masqués avant l'envoi
+  # (config/SentryNettoyage).
+  logging:
+    minimum-event-level: error
+    minimum-breadcrumb-level: info
 
 # Swagger désactivé en production (décision P0-1)
 springdoc:

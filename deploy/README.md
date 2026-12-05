@@ -23,6 +23,8 @@ Visiteurs ──HTTPS──> Cloudflare (DNS, proxy, HTTPS) ──HTTPS, certifi
    environnement GitHub `production`, première version (H2).
    Puis [`runbooks/02c-premiere-version.md`](runbooks/02c-premiere-version.md) : première version, écran par écran (H2, partie C).
 3. [`runbooks/03-durcir.md`](runbooks/03-durcir.md) : port 443 réservé à Cloudflare (pare-feu Docker, Authenticated Origin Pulls), cache Cloudflare, CSP du front, IP réelle, HSTS (H3).
+4. [`runbooks/04-emails.md`](runbooks/04-emails.md) : e-mails de l'application par le relais SMTP de Brevo, domaine authentifié (SPF, DKIM, DMARC), tests de délivrabilité (H4).
+5. [`runbooks/05-mise-en-service.md`](runbooks/05-mise-en-service.md) : Sentry, healthchecks.io (`surveillance/`), UptimeRobot, connexion Google sur le domaine, livraisons, retour arrière, recette « prêt pour le pilote » (H6).
 
 ## Fichiers
 
@@ -35,6 +37,7 @@ Visiteurs ──HTTPS──> Cloudflare (DNS, proxy, HTTPS) ──HTTPS, certifi
 | `.env.prod.exemple` | liste des variables (valeurs factices) |
 | `stockage/` | compte de service S3 limité aux 6 buckets de Kupanga |
 | `pare-feu/` | `/usr/local/sbin/kupanga-pare-feu` + unités systemd : port 443 réservé aux adresses de Cloudflare (chaîne `DOCKER-USER`), liste relue chaque semaine |
+| `surveillance/` | `/usr/local/sbin/kupanga-surveillance` + timer systemd (10 min) : disque, mémoire, conteneurs, pare-feu ; ping healthchecks.io (adresse secrète dans `/etc/kupanga/healthchecks-url`) |
 | `cloudflare/origin-pull-ca.pem` | autorité publique de Cloudflare pour Authenticated Origin Pulls (valable jusqu'au 2029-11-01) |
 
 Sur le serveur : `/opt/kupanga/deploy` (ce dossier, à root), `/opt/kupanga/.env.prod` (secrets),

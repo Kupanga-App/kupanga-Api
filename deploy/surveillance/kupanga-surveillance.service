@@ -1,0 +1,7 @@
+[Unit]
+Description=Kupanga : contrôle du disque, de la mémoire et des conteneurs, ping healthchecks.io
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/kupanga-surveillance

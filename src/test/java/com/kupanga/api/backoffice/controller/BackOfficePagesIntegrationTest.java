@@ -36,6 +36,9 @@ import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -99,6 +102,26 @@ class BackOfficePagesIntegrationTest {
     void ressources_limitees() throws Exception {
         mockMvc.perform(post("/backoffice/assets/backoffice.js")).andExpect(status().is4xxClientError());
         mockMvc.perform(get("/backoffice/assets/inexistant.js")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    @WithMockUser(username = "admin@kupanga.test", authorities = ADMIN)
+    @DisplayName("Test de supervision : bouton présent avec CSRF, erreur journalisée, refus sans jeton")
+    void testSupervision() throws Exception {
+        mockMvc.perform(get("/backoffice/dashboard")).andExpect(status().isOk())
+                .andExpect(content().string(matchesPattern("(?s).*/backoffice/dashboard/test-supervision.*name=\"_csrf\".*")));
+        mockMvc.perform(post("/backoffice/dashboard/test-supervision").with(csrf()))
+                .andExpect(redirectedUrl("/backoffice/dashboard"))
+                .andExpect(flash().attributeExists("message"));
+        mockMvc.perform(post("/backoffice/dashboard/test-supervision")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("Test de supervision refusé sans connexion au back-office")
+    void testSupervision_anonyme() throws Exception {
+        mockMvc.perform(post("/backoffice/dashboard/test-supervision").with(csrf()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("http://localhost/backoffice/login"));
     }
 
     @Test

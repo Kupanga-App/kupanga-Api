@@ -278,6 +278,14 @@
             <artifactId>sentry-spring-boot-starter-jakarta</artifactId>
             <version>7.14.0</version>
         </dependency>
+        <!-- H6 : transmet à Sentry les journaux ERROR. Sans lui, Sentry ne voyait rien : nos gestionnaires d'erreurs
+             (@RestControllerAdvice) traitent toutes les exceptions avant le résolveur de Sentry, et les alertes
+             (e-mail critique en échec, SMTP injoignable…) ne sont que des journaux. -->
+        <dependency>
+            <groupId>io.sentry</groupId>
+            <artifactId>sentry-logback</artifactId>
+            <version>7.14.0</version>
+        </dependency>
 
 
     </dependencies>
