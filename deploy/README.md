@@ -37,7 +37,7 @@ Visiteurs ──HTTPS──> Cloudflare (DNS, proxy, HTTPS) ──HTTPS, certifi
 | `.env.prod.exemple` | liste des variables (valeurs factices) |
 | `stockage/` | compte de service S3 limité aux 6 buckets de Kupanga |
 | `pare-feu/` | `/usr/local/sbin/kupanga-pare-feu` + unités systemd : port 443 réservé aux adresses de Cloudflare (chaîne `DOCKER-USER`), liste relue chaque semaine |
-| `surveillance/` | `/usr/local/sbin/kupanga-surveillance` + timer systemd (10 min) : disque, mémoire, conteneurs, pare-feu ; ping healthchecks.io (adresse secrète dans `/etc/kupanga/healthchecks-url`) |
+| `surveillance/` | `/usr/local/sbin/kupanga-surveillance` + timer systemd (10 min) : disque, mémoire, conteneurs, pare-feu ; ping healthchecks.io (adresse secrète dans `/etc/kupanga/healthchecks-url`) ; `kupanga-etat.sh` → `/usr/local/bin/kupanga-etat` : état en lecture seule (mémoire, disque, conteneurs, volumes), utilisable par un compte de consultation via une règle sudoers limitée |
 | `cloudflare/origin-pull-ca.pem` | autorité publique de Cloudflare pour Authenticated Origin Pulls (valable jusqu'au 2029-11-01) |
 
 Sur le serveur : `/opt/kupanga/deploy` (ce dossier, à root), `/opt/kupanga/.env.prod` (secrets),

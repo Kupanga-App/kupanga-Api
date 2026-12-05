@@ -257,20 +257,171 @@ docker compose -f docker-compose-dev.yml --profile test up -d db-test   # base d
 
 ## Mise en production
 
-Image Docker (`Dockerfile`) : build Maven, exécution en utilisateur non root, profil `prod` par défaut, sonde
-`/actuator/health/liveness`, arrêt propre.
+Le pilote est **en ligne depuis le 2026-12-04** sur **https://kupanga-immo.com** (Sprint 6). Procédures pas à pas
+dans [`deploy/runbooks/`](deploy/runbooks/), fichiers de la pile dans [`deploy/`](deploy/README.md).
 
-L'hébergement cible est un **serveur unique** (VPS en France) avec Docker Compose, Caddy (HTTPS), Cloudflare,
-PostgreSQL + PostGIS, Redis, RustFS et des sauvegardes chiffrées hors site : c'est le **Sprint 6**, décrit dans
-[`AUDIT-INFRA.md`](AUDIT-INFRA.md) §3 et §4, **pas encore réalisé**. La mise en service partira d'une infrastructure
-et d'une base neuves : Flyway crée tout le schéma au premier démarrage.
+### Architecture de déploiement
 
-Serveur envisagé : **VPS-2 d'OVHcloud** (4 vCores, 8 Go, 75 Go NVMe, ~8,65 € TTC / mois) — comparaison des offres,
-consommation du back-end et capacités estimées (requêtes par seconde, utilisateurs, connexions WebSocket) dans
-[CHOIX-SERVEUR.md](CHOIX-SERVEUR.md).
+```mermaid
+flowchart LR
+    U[Navigateurs et PWA] -->|HTTPS| CF[Cloudflare Free<br/>DNS, proxy, TLS, HSTS]
+    CF -->|"HTTPS 443, certificat d'origine<br/>+ Authenticated Origin Pulls"| FW
+    subgraph VPS["VPS-1 OVHcloud, Francfort (Ubuntu 26.04, 2 vCPU, 4 Go, 40 Go)"]
+        FW[Pare-feu DOCKER-USER<br/>443 : IP Cloudflare seulement] --> CADDY[Caddy]
+        CADDY -->|kupanga-immo.com| FRONT[front<br/>nginx + Angular]
+        CADDY -->|api.| API[api<br/>Spring Boot]
+        CADDY -->|"fichiers. (lecture seule)"| S3[(stockage<br/>RustFS S3)]
+        API --> DB[(db<br/>PostgreSQL + PostGIS)]
+        API --> REDIS[(redis<br/>cache, limites)]
+        API --> S3
+    end
+    API -->|SMTP 587 STARTTLS| BREVO[Brevo]
+    API -->|erreurs| SENTRY[Sentry UE]
+    GH[GitHub Actions] -->|"image ghcr.io<br/>+ SSH kupanga-deployer"| VPS
+    HC[healthchecks.io<br/>UptimeRobot] -.->|alertes| ADMIN[admin@kupanga-immo.com]
 
-Avant d'accueillir de vrais clients : CGU et politique de confidentialité, validation juridique des modèles de
-documents RDC, recette sur téléphones réels (`AUDIT-INFRA.md` §5).
+    classDef client fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
+    classDef reseau fill:#ffedd5,stroke:#c2410c,color:#7c2d12
+    classDef securite fill:#fee2e2,stroke:#b91c1c,color:#7f1d1d
+    classDef appli fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a
+    classDef donnees fill:#dcfce7,stroke:#15803d,color:#14532d
+    classDef externe fill:#f3e8ff,stroke:#7e22ce,color:#581c87
+    classDef livraison fill:#e5e7eb,stroke:#374151,color:#111827
+    class U client
+    class CF reseau
+    class FW,CADDY securite
+    class FRONT,API appli
+    class DB,REDIS,S3 donnees
+    class BREVO,SENTRY,HC,ADMIN externe
+    class GH livraison
+    style VPS fill:#f8fafc,stroke:#475569,stroke-width:2px,color:#0f172a
+```
+
+Couleurs : bleu clair = utilisateurs, orange = Cloudflare, rouge = protection du serveur, bleu = applications,
+vert = données, violet = services externes et alertes, gris = livraison.
+
+| Conteneur | Rôle | Limite mémoire |
+|---|---|---|
+| `kupanga-caddy` | Reverse proxy, seul port publié (443, IPv4), vérifie le certificat client de Cloudflare | 128 Mo |
+| `kupanga-front` | Front Angular servi par nginx (non root, lecture seule, CSP) | 64 Mo |
+| `kupanga-api` | API Spring Boot (tas Java 256-512 Mo) | 900 Mo |
+| `kupanga-db` | PostgreSQL 15 + PostGIS (`shared_buffers` 256 Mo, 30 connexions) | 768 Mo |
+| `kupanga-redis` | Cache et limites de tentatives (64 Mo, sans persistance, mot de passe) | 128 Mo |
+| `kupanga-stockage` | Stockage S3 RustFS (photos, PDF, reçus ; 6 buckets) | 384 Mo |
+| `kupanga-stockage-init` | Crée buckets et compte de service au démarrage, puis s'arrête | 64 Mo |
+
+Soit environ 2,4 Go au plus pour 3,7 Go utiles, avec 2 Go de swap. Les données vivent dans les volumes Docker
+`db-data`, `stockage-data`, `redis-data` et `caddy-data`.
+
+**Domaines** : `kupanga-immo.com` (front, `www` redirigé), `api.kupanga-immo.com` (REST + WebSocket `/ws`),
+`fichiers.kupanga-immo.com` (photos et liens signés, `GET`/`HEAD` seulement). DNS chez Cloudflare (proxy actif,
+mode **Full (strict)**), domaine et e-mails entrants chez OVHcloud (redirections vers une boîte Gmail).
+
+**Livraison** : par étiquette `vX.Y.Z`, avec validation manuelle et retour automatique en cas d'échec ; détail
+dans la section suivante.
+
+### Livraison continue (CD)
+
+L'intégration continue (`ci.yml`) teste chaque push et chaque pull request sur `main`. La **mise en production**
+ne part jamais d'un simple push : elle part d'une **étiquette de version** poussée par un humain, et passe par une
+**validation manuelle** avant de toucher le serveur.
+
+```mermaid
+flowchart TD
+    DEV([Commit fusionné sur main]) --> TAG["git tag vX.Y.Z<br/>git push origin vX.Y.Z"]
+    TAG --> CI["1. Tests<br/>ci.yml : Maven, PostGIS, RustFS, Redis"]
+    CI -->|échec| STOP1([Arrêt : rien n'est publié])
+    CI -->|vert| CTRL{"2. Contrôles<br/>format vX.Y.Z<br/>commit présent sur main<br/>version jamais publiée"}
+    CTRL -->|non| STOP2([Arrêt])
+    CTRL -->|oui| IMG["Construction et publication<br/>ghcr.io/kupanga-app/kupanga-api:vX.Y.Z<br/>+ empreinte sha256 affichée"]
+    IMG --> GATE{{"3. Validation manuelle<br/>environnement GitHub « production »<br/>relecteur obligatoire"}}
+    GATE -->|refusée| STOP3([Arrêt : image publiée, serveur inchangé])
+    GATE -->|approuvée| SSH["4. SSH vers l'utilisateur deploiement<br/>clé limitée à kupanga-deployer<br/>commande « api vX.Y.Z »"]
+    SSH --> DEPLOY["kupanga-deployer sur le serveur<br/>verrou : une mise en service à la fois<br/>docker pull puis docker compose up"]
+    DEPLOY --> HEALTH{"État « healthy »<br/>en moins de 5 min ?"}
+    HEALTH -->|oui| OK["versions.env mis à jour<br/>nouvelle version en ligne"]
+    HEALTH -->|non| ROLLBACK["Retour automatique<br/>à la version précédente<br/>journaux gardés sur le serveur"]
+    OK --> CHECK["5. Vérification publique<br/>GET https://api.kupanga-immo.com/version"]
+    ROLLBACK --> FAIL([Workflow en échec : alerte GitHub])
+
+    MANUEL(["Workflow « Revenir à une version »<br/>lancé à la main"]) --> GATE2{{"Validation manuelle<br/>« production »"}}
+    GATE2 --> SSH2["Image existante, sans reconstruction<br/>SSH : « api vA.B.C »"]
+    SSH2 --> DEPLOY
+
+    classDef humain fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
+    classDef github fill:#e5e7eb,stroke:#374151,color:#111827
+    classDef controle fill:#fef9c3,stroke:#a16207,color:#713f12
+    classDef serveur fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a
+    classDef succes fill:#dcfce7,stroke:#15803d,color:#14532d
+    classDef echec fill:#fee2e2,stroke:#b91c1c,color:#7f1d1d
+    class DEV,TAG,MANUEL humain
+    class CI,IMG,CHECK github
+    class CTRL,GATE,GATE2,HEALTH controle
+    class SSH,SSH2,DEPLOY serveur
+    class OK succes
+    class STOP1,STOP2,STOP3,ROLLBACK,FAIL echec
+```
+
+Couleurs : bleu clair = action humaine, gris = GitHub Actions, jaune = contrôle ou validation, bleu = serveur,
+vert = succès, rouge = arrêt ou retour arrière.
+
+| Workflow | Déclencheur | Rôle |
+|---|---|---|
+| `ci.yml` | push et pull request sur `main` ; appelé par `livraison.yml` | Compilation et tests (PostGIS, RustFS, Redis) |
+| `livraison.yml` | étiquette `vX.Y.Z` | Tests → image `ghcr.io` → validation manuelle → mise en service |
+| `revenir-version.yml` | à la main (« Run workflow », version à saisir) | Remet en service une image déjà publiée, sans reconstruction |
+
+Le front (`kupanga-front`) suit le même circuit avec ses propres workflows et son image
+`ghcr.io/kupanga-app/kupanga-front` ; API et front sont versionnés et livrés séparément.
+
+**Règles de la livraison**
+
+- **Une version publiée ne se reconstruit jamais** : pousser deux fois la même étiquette échoue ; une correction
+  donne une nouvelle version (`v0.1.3`).
+- **L'étiquette doit désigner un commit de `main`** : on ne livre pas une branche de travail.
+- **Personne ne se connecte au serveur pour livrer.** GitHub Actions utilise une clé SSH dédiée (secret de
+  l'environnement `production`), acceptée seulement pour le compte `deploiement` et forcée sur la commande
+  `kupanga-deployer` (`command=…,restrict` dans `authorized_keys`) : elle ne peut ni ouvrir un terminal ni lancer
+  autre chose. Le script refuse toute demande autre que `api|front vX.Y.Z` ou `etat`.
+- **Rien de secret dans les journaux** : la sortie du script apparaît dans GitHub Actions (journaux publics) ; les
+  journaux d'un démarrage raté restent sur le serveur.
+- **Retour arrière** : automatique si la nouvelle version n'est pas « healthy » en 5 minutes (le premier démarrage
+  de l'API joue les migrations Flyway) ; manuel par « Revenir à une version ». **Attention** : une version qui a
+  joué une migration Flyway ne se défait pas en revenant à l'image précédente (le schéma reste migré) ; préférer
+  une version corrective.
+- **Version en ligne** : `GET https://api.kupanga-immo.com/version`, affichée aussi dans Compte (front) et en bas du
+  menu du back-office ; sur le serveur, `/opt/kupanga/versions.env`.
+
+Livrer une nouvelle version de l'API :
+
+```bash
+git switch main && git pull
+git tag v0.1.3
+git push origin v0.1.3
+# GitHub → Actions → « Livraison API » → Review deployments → production → Approve and deploy
+```
+
+Procédures détaillées : [`deploy/runbooks/02-mise-en-service.md`](deploy/runbooks/02-mise-en-service.md) et
+[`02c-premiere-version.md`](deploy/runbooks/02c-premiere-version.md).
+
+**Sécurité du serveur** : SSH par clé uniquement (comptes listés dans `AllowUsers`), `ufw` + `fail2ban`, mises à
+jour de sécurité automatiques ; port 443 réservé aux adresses de Cloudflare (`kupanga-pare-feu`, chaîne
+`DOCKER-USER`, liste relue chaque semaine) et Authenticated Origin Pulls ; secrets dans `/opt/kupanga/.env.prod`
+(jamais dans le dépôt) ; certificat d'origine dans `/etc/kupanga/certs/`.
+
+**Supervision** : Sentry (erreurs de l'API, jetons et e-mails masqués avant l'envoi), healthchecks.io
+(`kupanga-surveillance` toutes les 10 min : disque, mémoire, conteneurs, pare-feu), UptimeRobot (site et
+`/actuator/health/liveness` vus d'Internet) ; alertes vers `admin@kupanga-immo.com`. État du serveur en lecture
+seule : `sudo kupanga-etat` (mémoire, disque, conteneurs, volumes).
+
+**Sauvegardes** : sauvegarde automatique du VPS par OVHcloud. Les sauvegardes de la base (`pg_dump` quotidien,
+copie hors du serveur, restauration testée) restent à faire (H5) **avant d'ouvrir à de vrais utilisateurs**.
+
+Image Docker de l'API (`Dockerfile`) : build Maven, exécution en utilisateur non root, profil `prod` par défaut,
+sonde `/actuator/health/liveness`, arrêt propre. Choix du serveur et capacités estimées : [CHOIX-SERVEUR.md](CHOIX-SERVEUR.md).
+
+Avant d'accueillir de vrais clients : sauvegardes (H5), relecture juridique des pages légales et des modèles RDC,
+recette sur téléphones réels (`AUDIT-INFRA.md` §5).
 
 ---
 
